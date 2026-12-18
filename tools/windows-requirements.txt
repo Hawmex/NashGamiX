@@ -1,0 +1,4 @@
+# Build the Windows executable in a clean environment with the release wheel.
+pyinstaller==6.22.3
+# Review the bundled native licences when changing the CBC distribution.
+cbcbox==2.929

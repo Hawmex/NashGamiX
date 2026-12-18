@@ -9,7 +9,7 @@ description = "Exact and numerical Nash equilibria of finite static games"
 readme = "README.md"
 requires-python = ">=3.12"
 authors = [{ name = "Hamed Araab", email = "hamed.araab.02@gmail.com" }]
-license = "CC-BY-NC-4.0"
+license = "MIT"
 license-files = ["LICENSE"]
 keywords = [
     "Nash equilibrium",

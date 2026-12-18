@@ -3,6 +3,7 @@
 import argparse
 import json
 import sys
+import tomllib
 from contextlib import nullcontext
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -25,7 +26,10 @@ def build_parser():
     try:
         release = version("nashgamix")
     except PackageNotFoundError:
-        release = "0.1.1"
+        project = Path(__file__).resolve().parents[2] / "pyproject.toml"
+
+        with project.open("rb") as source:
+            release = tomllib.load(source)["project"]["version"]
 
     modes = "\n".join(
         f"  {solver:<9} {mode}" + (f"  --{PARAMETER[mode]}" if mode in PARAMETER else "")

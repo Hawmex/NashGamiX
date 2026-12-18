@@ -10,21 +10,24 @@ from nashgamix import bimatrix_solver, read_game, tensor_solver
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 GRIDS = (("cournot", Fraction(1)), ("cournot-fine", Fraction(1, 3)))
-MARGIN = Fraction(11, 2) - 1
+ALPHA = Fraction(11, 2)
+COST = 1
+MARGIN = ALPHA - COST
 CONTINUOUS = MARGIN / 3
 
 
 def _profit(q, rival):
-    return q * (MARGIN - q - rival)
+    price = max(ALPHA - q - rival, 0)
+
+    return q * (price - COST)
 
 
 def _expected_profit(q, rival):
     return sum(p * _profit(q, r) for r, p in rival.items())
 
 
-def _best_response(rival_mean):
-    # The quadratic peaks inside [0, 3] for every feasible rival mean.
-    return (MARGIN - rival_mean) / 2
+def _best_response(rival):
+    return max(0, (MARGIN - rival) / 2)
 
 
 @pytest.mark.parametrize("name,h", GRIDS)
@@ -42,6 +45,7 @@ def test_payoff_tables(name, h):
 
 
 def test_refinement_brackets_continuous_equilibrium():
+    assert _best_response(MARGIN) == _best_response(ALPHA) == 0
     assert _best_response(CONTINUOUS) == CONTINUOUS == Fraction(3, 2)
     assert _profit(CONTINUOUS, CONTINUOUS) == Fraction(9, 4)
 
@@ -91,6 +95,10 @@ def _check_equilibrium(eq, h, expected_payoffs, *, exact=False):
 
             if p:
                 assert abs(profits[q] - value) <= tol
+
+        # Against these equilibrium supports the price stays positive up to
+        # the grid endpoint. Larger deviations cannot improve on the peak.
+        assert max(own) + max(r for r, p in rival.items() if p) < ALPHA
 
         rival_mean = sum(r * p for r, p in rival.items())
         continuous_gain = _expected_profit(_best_response(rival_mean), rival) - value

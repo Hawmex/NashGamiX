@@ -106,8 +106,8 @@ def _reference(name):
     """Index the original text by support profile, ignoring output order."""
 
     if name == "cournot":
-        # The original archive had no A.5 result. With a-c=9/2, q=1 and q=2 tie when
-        # the rival's mean quantity is 3/2. Neither 0 nor 3 is a best response.
+        # Against the equal mixture of 1 and 2, both quantities earn 2.
+        # Neither 0 nor 3 is a best response to that mixture.
         one, two = frozenset({"1"}), frozenset({"2"})
         both = one | two
 

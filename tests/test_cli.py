@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -176,11 +177,13 @@ def test_command_errors(args, message, capsys, monkeypatch):
 
 
 def test_version_and_lists(capsys):
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]["version"]
+
     with pytest.raises(SystemExit) as exc:
         main(["--version"])
 
     assert exc.value.code == 0
-    assert capsys.readouterr().out.startswith("nashgamix ")
+    assert capsys.readouterr().out.strip() == f"nashgamix {version}"
     assert main(["--list-backends"]) == 0
     assert "cbc" in capsys.readouterr().out.splitlines()
     assert main(["--list-examples", "--format", "json"]) == 0

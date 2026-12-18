@@ -1,15 +1,18 @@
 # NashGamiX
 
 Find Nash equilibria of finite static games in Python, a terminal or a local browser.
-From this directory, install with **Python 3.12 or later** and try two-finger Morra.
+With **Python 3.12 or later**, install the published package from PyPI and try
+two-finger Morra.
 
 ~~~sh
-python -m pip install .
+python -m pip install nashgamix
 nashgamix --example morra --solver tensor --verify --no-input
 ~~~
 
-Run `nashgamix` for the keyboard menu. Choose **Example games** for the built-in
-games or **Open GUI** for the graphical editor. Use `nashgamix --gui` to open it directly.
+To install from a source checkout, run `python -m pip install .` in the directory
+containing `pyproject.toml`. Run `nashgamix` for the keyboard menu. Choose **Example games**
+for the built-in games or **Open GUI** for the graphical editor. Use `nashgamix --gui`
+to open it directly.
 See the [command guide](CLI.md) for all modes, scripted runs and output options.
 
 ## Which solver should I use?
@@ -188,27 +191,24 @@ or `Fraction` inputs.
 ~~~sh
 python -m pip install ".[test]"
 python -m pytest -q -W error
-ruff check src tests
-ruff format --check src tests
+ruff check .
+ruff format --check .
 python tests/compare_sympy.py --repeats 3
 ~~~
 
 The tests compare against the original reference results in `tests/outputs`.
-In the full project, run `python ../paper/scripts/run-appendix-a.py` from this
-directory with the package installed and the environment active. This regenerates
-the game files, CLI invocations and outputs for Appendix A. Compile `paper/main.typ`
-with Typst to include them in the paper. Its template imports external packages.
-Individual solution PDFs are self-contained.
+The paper lives in a separate repository. Its Appendix A preserves the initial
+release results. Building, testing and releasing this package require no paper
+checkout or Typst manuscript build.
 
 ## Building a release
 
-See the [release guide](RELEASING.md) to test and publish the Python distributions
-on PyPI and build the standalone Windows executable for GitHub Releases.
+The [release workflow](.github/workflows/release.yml) tests the package, builds
+the Python distributions and Windows executable, and publishes tagged releases.
+See the [release guide](RELEASING.md) for a dry run and publication steps.
 
 ## Author and license
 
 Hamed Araab
 
-The NashGamiX package is licensed under
-[Creative Commons Attribution-NonCommercial 4.0 International](https://creativecommons.org/licenses/by-nc/4.0/).
-See [LICENSE](LICENSE) for the full text.
+The NashGamiX package is available under the [MIT License](LICENSE).

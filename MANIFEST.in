@@ -1,3 +1,4 @@
 include CLI.md RELEASING.md
 recursive-include examples *.game
 recursive-include tests *.py *.txt
+recursive-include tools *.py *.spec *.txt

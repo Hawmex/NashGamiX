@@ -1,465 +1,218 @@
-# .github/workflows/release.yml  (repository root)
-#
-# Automates the NashGamiX release runbook, except paper regeneration and the
-# --gui check (the server blocks and its port/URL output is not specified).
-#
-# One-time setup
-#   1. Delete or disable any other workflow that publishes from tags, so one
-#      tag push cannot cause a second upload.
-#   2. Settings > Environments: create `testpypi` and `pypi`. Add required
-#      reviewers to `pypi` (restrict deployment to `v*` tags if you like).
-#   3. On TestPyPI and PyPI, add a Trusted Publisher for project `nashgamix`:
-#      owner, repository, workflow filename `release.yml`, environment name
-#      `testpypi` / `pypi` respectively. Use a "pending publisher" if the
-#      project does not exist yet on that index.
-#   4. Commit THIRD-PARTY-NOTICES.txt for each release (reviewed by a
-#      person). The workflow fails if it is missing. The exe job also uploads
-#      pip-list.txt in the `exe-dist` artifact to help that review.
-#   5. Action versions below are major tags. Check for newer versions and pin
-#      each `uses:` to a full commit SHA before relying on this.
-#
-# To release: bump project.version in pyproject.toml and the fallback in
-# src/nashgamix/cli.py, commit, then
-#   git tag -a vX.Y.Z -m "NashGamiX X.Y.Z" && git push origin vX.Y.Z
-# Approve the `pypi` deployment when prompted, then review and publish the
-# draft GitHub release.
-#
-# Running it from the Actions tab (workflow_dispatch) is a dry run: it tests,
-# builds and freezes, but publishes nothing.
-
 name: Release
 
 on:
+  workflow_dispatch:
   push:
     tags: ["v*"]
-  workflow_dispatch:
 
 permissions:
   contents: read
+
+env:
+  PYTHONUTF8: "1"
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  # ------------------------------------------------------------------ 1
+  build:
+    if: github.event_name == 'workflow_dispatch' || !github.event.deleted
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      commit: ${{ steps.version.outputs.commit }}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          architecture: x64
+      - name: Install build tools
+        run: python -m pip install build twine packaging
+      - name: Validate the release version and tag
+        id: version
+        shell: python
+        run: |
+          import os
+          import subprocess
+          import tomllib
+          from pathlib import Path
+
+          from packaging.version import Version
+
+          raw = tomllib.loads(Path("pyproject.toml").read_text("utf-8"))["project"]["version"]
+          version = Version(raw)
+
+          if version.local or version.epoch or str(version) != raw:
+              raise SystemExit("Use a canonical public version without an epoch.")
+
+          if os.environ["GITHUB_EVENT_NAME"] == "push" and os.environ["GITHUB_REF_NAME"] != f"v{raw}":
+              raise SystemExit(f"The tag must be v{raw} to match pyproject.toml.")
+
+          commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as outputs:
+              print(f"version={raw}", file=outputs)
+              print(f"prerelease={str(version.is_prerelease).lower()}", file=outputs)
+              print(f"commit={commit}", file=outputs)
+      - name: Build the source distribution and its wheel
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python -m build
+          python -m twine check --strict "dist/nashgamix-$VERSION.tar.gz" "dist/nashgamix-$VERSION-py3-none-any.whl"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-dist
+          path: |
+            dist/*.tar.gz
+            dist/*.whl
+          if-no-files-found: error
+
   test:
-    name: Test (Python ${{ matrix.python }})
-    runs-on: windows-latest
-    timeout-minutes: 30
+    needs: build
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.12", "3.13", "3.14"]
-    defaults:
-      run:
-        shell: pwsh
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v6
+      - *checkout
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-      - name: Install and test
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          python -m venv "$env:RUNNER_TEMP\test"
-          $test = "$env:RUNNER_TEMP\test\Scripts\python.exe"
-          & $test -m pip install --upgrade pip
-          & $test -m pip install ".[test]"
-          & $test -m pip check
-          & $test -m ruff check .
-          & $test -m ruff format --check .
-          & $test -m pytest -q -W error
-          & $test -m nashgamix --version
-
-  # ------------------------------------------------------------------ 2
-  build:
-    name: Build and verify PyPI distributions
-    runs-on: windows-latest
-    timeout-minutes: 30
-    outputs:
-      version: ${{ steps.meta.outputs.version }}
-    defaults:
-      run:
-        shell: pwsh
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.14"
-      - name: Read version and check the tag
-        id: meta
-        run: |
-          $version = python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])"
-          if ($env:GITHUB_REF_TYPE -eq 'tag') {
-            if ($env:GITHUB_REF_NAME -ne "v$version") {
-              throw "Tag $env:GITHUB_REF_NAME does not match project.version $version"
-            }
-            foreach ($f in 'LICENSE', 'THIRD-PARTY-NOTICES.txt') {
-              if (-not (Test-Path -LiteralPath $f)) { throw "Missing $f" }
-            }
-          }
-          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          Write-Host "Version: $version"
-      - name: Build, check and smoke-test
-        env:
-          VERSION: ${{ steps.meta.outputs.version }}
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          $version = $env:VERSION
-          $dist = Join-Path $PWD.Path 'dist'
-          if (Test-Path $dist) { throw "Use a fresh build directory. Already exists at $dist" }
-          $wheel = "$dist\nashgamix-$version-py3-none-any.whl"
-          $source = "$dist\nashgamix-$version.tar.gz"
-
-          python -m venv "$env:RUNNER_TEMP\build"
-          $build = "$env:RUNNER_TEMP\build\Scripts\python.exe"
-          & $build -m pip install --upgrade pip build twine
-          & $build -m build --outdir $dist
-          if ((Get-ChildItem $dist -File).Count -ne 2 -or -not (Test-Path $wheel) -or -not (Test-Path $source)) {
-            throw 'Expected exactly the wheel and the sdist'
-          }
-          & $build -m twine check --strict $wheel $source
-
-          python -m venv "$env:RUNNER_TEMP\wheel"
-          $installed = "$env:RUNNER_TEMP\wheel\Scripts\python.exe"
-          & $installed -m pip install $wheel
-          & $installed -m pip install --no-deps --force-reinstall --no-index --find-links $dist "nashgamix==$version"
-          & $installed -m pip check
-          & $installed -m nashgamix --version
-          & $installed -m nashgamix --list-examples
-          & $installed -m nashgamix --example morra --solver matrix --verify --no-input
-      - uses: actions/upload-artifact@v4
-        with:
-          name: python-dist
-          path: dist/*
-          if-no-files-found: error
-
-  # ------------------------------------------------------------------ 3
-  windows-exe:
-    name: Build and verify Windows x64 executable
-    needs: build
-    runs-on: windows-latest
-    timeout-minutes: 45
-    permissions:
-      contents: read
-      id-token: write # build provenance attestation
-      attestations: write
-    env:
-      VERSION: ${{ needs.build.outputs.version }}
-    defaults:
-      run:
-        shell: pwsh
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.14"
-      - uses: actions/download-artifact@v4
+      - &download-dist
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: python-dist
           path: dist
-      - name: Build executable
+      - name: Test the installed wheel and its bundled examples
+        shell: bash
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          python -m pip install "dist/nashgamix-$VERSION-py3-none-any.whl[test]"
+          python -m pip check
+          python -m ruff check .
+          python -m ruff format --check .
+          python -m pytest -q -W error -o pythonpath=
+          cd "$RUNNER_TEMP"
+          nashgamix --version | tr -d '\r' | grep -Fx "nashgamix $VERSION"
+          nashgamix --example morra --solver matrix --verify --no-input
+      - name: Compare exact methods
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.13'
+        run: python tests/compare_sympy.py --repeats 3
+
+  windows:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - *checkout
+      - *python
+      - *download-dist
+      - name: Build and smoke-test the standalone executable
+        shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $version = $env:VERSION
-          $wheel = Join-Path $env:GITHUB_WORKSPACE "dist\nashgamix-$version-py3-none-any.whl"
-          $out = Join-Path $env:GITHUB_WORKSPACE 'exe'
-          $work = Join-Path $env:RUNNER_TEMP 'freeze-work'
-          New-Item -ItemType Directory -Path $out | Out-Null
-
-          python -m venv "$work\wheel"
-          $installed = "$work\wheel\Scripts\python.exe"
-          & $installed -m pip install $wheel
-          & $installed -m pip install "pyinstaller==6.22.3"
-          & $installed -m pip list | Out-File -FilePath "$out\pip-list.txt" -Encoding ascii
-
-          $stem = "NashGamiX-$version-windows-x64"
-          $cbc = & $installed -c "from pathlib import Path; import cbcbox; print(Path(cbcbox.__file__).parent / 'cbc_dist')"
-          $opts = @(
-              '--onefile', '--console', '--noupx', '--noconfirm', '--icon', 'NONE'
-              '--name', $stem
-              '--specpath', "$work\freeze"
-              '--workpath', "$work\freeze\work"
-              '--distpath', $out
-              '--copy-metadata', 'nashgamix'
-              '--add-data', "$($PWD.Path)\LICENSE:."
-              '--collect-data', 'nashgamix'
-              '--collect-binaries', 'z3'
-              '--hidden-import', 'cbcbox'
-              '--add-data', "$cbc\bin:cbcbox/cbc_dist/bin"
-              '--add-data', "$cbc\share\doc:cbcbox/cbc_dist/share/doc"
-              'src\nashgamix\__main__.py'
-          )
-          & $installed -m PyInstaller @opts
-          if (-not (Test-Path "$out\$stem.exe")) { throw 'Executable was not produced' }
-
-          Copy-Item -LiteralPath .\LICENSE -Destination "$out\LICENSE.txt"
-          if (Test-Path .\THIRD-PARTY-NOTICES.txt) {
-            Copy-Item -LiteralPath .\THIRD-PARTY-NOTICES.txt -Destination "$out\THIRD-PARTY-NOTICES.txt"
-          } elseif ($env:GITHUB_REF_TYPE -eq 'tag') {
-            throw 'Missing THIRD-PARTY-NOTICES.txt'
-          } else {
-            Write-Warning 'THIRD-PARTY-NOTICES.txt missing (dry run, continuing)'
-            'dry run placeholder' | Set-Content "$out\THIRD-PARTY-NOTICES.txt"
-          }
-      - name: Draft licence inventory
-        continue-on-error: true # helper for the notices file; must not block a release
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          $wheel = Join-Path $env:GITHUB_WORKSPACE "dist\nashgamix-$env:VERSION-py3-none-any.whl"
-          $out = Join-Path $env:GITHUB_WORKSPACE 'exe'
-          python -m venv "$env:RUNNER_TEMP\lic"
-          $py = "$env:RUNNER_TEMP\lic\Scripts\python.exe"
-          & $py -m pip install $wheel
-          $script = @'
-          import sys
-          from importlib.metadata import distributions
-
-          def clean(value, limit=200):
-              value = (value or '').strip()
-              return value if 0 < len(value) <= limit else ''
-
-          with open(sys.argv[1], 'w', encoding='utf-8') as out:
-              for d in sorted(distributions(), key=lambda x: x.metadata['Name'].lower()):
-                  md = d.metadata
-                  name = md['Name']
-                  if name.lower() == 'pip':
-                      continue
-                  lic = clean(md.get('License-Expression')) or clean(md.get('License'))
-                  if not lic:
-                      lic = '; '.join(c.split('::')[-1].strip() for c in md.get_all('Classifier', []) if c.startswith('License ::')) or 'UNKNOWN'
-                  url = clean(md.get('Home-page')) or '; '.join(md.get_all('Project-URL', []))
-                  out.write('=' * 72 + '\n')
-                  out.write(f'{name} {d.version}\nLicense: {lic}\nURL: {url}\n\n')
-                  for f in d.files or []:
-                      if f.parts and f.parts[0].endswith('.dist-info') and f.name.upper().startswith(('LICEN', 'COPYING', 'NOTICE')):
-                          out.write(f'--- {f.name} ---\n')
-                          out.write(f.locate().read_text(encoding='utf-8', errors='replace') + '\n')
-          '@
-          Set-Content -LiteralPath "$env:RUNNER_TEMP\inventory.py" -Value $script -Encoding utf8
-          & $py "$env:RUNNER_TEMP\inventory.py" "$out\licenses-draft.txt"
-          $base = & $py -c "import sys; print(sys.base_prefix)"
-          if (Test-Path "$base\LICENSE.txt") { Copy-Item "$base\LICENSE.txt" "$out\python-LICENSE.txt" }
-          $cbc = & $py -c "from pathlib import Path; import cbcbox; print(Path(cbcbox.__file__).parent / 'cbc_dist')"
-          Get-ChildItem -Recurse "$cbc\bin", "$cbc\share\doc" | Select-Object FullName, Length | Out-File "$out\cbc-files.txt" -Encoding ascii
-      - name: Smoke-test the executable alone
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          $stem = "NashGamiX-$env:VERSION-windows-x64.exe"
-          # Copy to an empty folder and strip PATH so no Python or solver is found.
-          $clean = Join-Path $env:RUNNER_TEMP 'clean'
-          New-Item -ItemType Directory -Path $clean | Out-Null
-          Copy-Item (Join-Path $env:GITHUB_WORKSPACE "exe\$stem") $clean
-          $exe = Join-Path $clean $stem
-          Set-Location $clean
-          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-          Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue
-
-          $ver = (& $exe --version) -join "`n"
-          Write-Host $ver
-          if ($ver -notmatch [regex]::Escape($env:VERSION)) { throw "Version output does not contain $env:VERSION" }
-          & $exe --list-examples
-          $backends = (& $exe --list-backends) -join "`n"
-          Write-Host $backends
-          if ($backends -notmatch 'cbc') { throw 'CBC backend not listed' }
-          & $exe --example morra --solver bimatrix --no-input --verify
-          & $exe --example morra --solver matrix --no-input --verify
-          & $exe --example morra --solver tensor --no-input --verify -o "$clean\morra.pdf"
-          if (-not (Test-Path "$clean\morra.pdf") -or (Get-Item "$clean\morra.pdf").Length -eq 0) {
-            throw 'PDF export failed'
-          }
-      - uses: actions/attest-build-provenance@v2
-        if: github.ref_type == 'tag'
+          python -m venv "$env:RUNNER_TEMP\freeze"
+          $python = "$env:RUNNER_TEMP\freeze\Scripts\python.exe"
+          & $python -m pip install -r tools/windows-requirements.txt (Get-Item dist/*.whl).FullName
+          & $python -m pip check
+          & $python tools/build_windows.py dist release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          subject-path: exe/NashGamiX-*-windows-x64.exe
-      - uses: actions/upload-artifact@v4
-        with:
-          name: exe-dist
-          path: exe/*
+          name: release-assets
+          path: release/
           if-no-files-found: error
+          compression-level: 0
 
-  # ------------------------------------------------------------------ 4a
+  # A manual run stops here, including when a tag was selected in the UI.
   testpypi:
-    name: Publish to TestPyPI
-    needs: [test, build, windows-exe]
-    if: github.ref_type == 'tag'
+    if: &tag-push github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [test, windows]
     runs-on: ubuntu-latest
     environment:
       name: testpypi
-      url: https://test.pypi.org/project/nashgamix/${{ needs.build.outputs.version }}/
+      url: https://test.pypi.org/project/nashgamix/
     permissions:
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: python-dist
-          path: dist
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - *download-dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           repository-url: https://test.pypi.org/legacy/
-          packages-dir: dist/
 
   verify-testpypi:
-    name: Verify TestPyPI upload
-    needs: [build, testpypi]
-    runs-on: windows-latest
-    timeout-minutes: 20
-    env:
-      VERSION: ${{ needs.build.outputs.version }}
-    defaults:
-      run:
-        shell: pwsh
+    needs: testpypi
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: python-dist
-          path: dist
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.14"
-      - name: Compare hashes with TestPyPI
-        run: |
-          $remote = $null
-          for ($i = 1; $i -le 20 -and -not $remote; $i++) {
-            try { $remote = Invoke-RestMethod -Uri "https://test.pypi.org/pypi/nashgamix/$env:VERSION/json" }
-            catch { Write-Host "Attempt ${i}: release not visible yet"; Start-Sleep -Seconds 15 }
-          }
-          if (-not $remote) { throw 'Release not visible on TestPyPI' }
-          foreach ($f in Get-ChildItem -LiteralPath dist -File) {
-            $local = (Get-FileHash -Algorithm SHA256 -LiteralPath $f.FullName).Hash.ToLowerInvariant()
-            $match = $remote.urls | Where-Object { $_.filename -eq $f.Name }
-            if (-not $match -or $match.digests.sha256 -ne $local) { throw "Hash mismatch for $($f.Name)" }
-            Write-Host "OK $($f.Name) $local"
-          }
-      - name: Install the TestPyPI wheel and smoke-test
-        run: |
-          python -m venv "$env:RUNNER_TEMP\tp"
-          $py = "$env:RUNNER_TEMP\tp\Scripts\python.exe"
-          # Dependencies come from PyPI via the local wheel; then swap in the TestPyPI copy.
-          & $py -m pip install "$env:GITHUB_WORKSPACE\dist\nashgamix-$env:VERSION-py3-none-any.whl"
-          $ok = $false
-          for ($i = 1; $i -le 5 -and -not $ok; $i++) {
-            & $py -m pip install --no-cache-dir --index-url https://test.pypi.org/simple/ --only-binary=:all: --no-deps --force-reinstall "nashgamix==$env:VERSION"
-            if ($LASTEXITCODE -eq 0) { $ok = $true } else { Start-Sleep -Seconds 20 }
-          }
-          if (-not $ok) { throw 'Could not install from TestPyPI' }
-          $PSNativeCommandUseErrorActionPreference = $true
-          & $py -m pip check
-          & $py -m nashgamix --version
-          & $py -m nashgamix --example morra --solver matrix --verify --no-input
+      - *checkout
+      - *python
+      - *download-dist
+      - name: Verify published files and run the TestPyPI wheel
+        run: python tools/verify_index.py test.pypi.org
 
-  # ------------------------------------------------------------------ 4b
   pypi:
-    name: Publish to PyPI
-    needs: [build, verify-testpypi]
-    if: github.ref_type == 'tag'
+    if: *tag-push
+    needs: verify-testpypi
     runs-on: ubuntu-latest
     environment:
-      name: pypi # configure required reviewers on this environment
-      url: https://pypi.org/project/nashgamix/${{ needs.build.outputs.version }}/
+      name: pypi
+      url: https://pypi.org/project/nashgamix/
     permissions:
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: python-dist
-          path: dist
-      - uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          packages-dir: dist/
+      - *download-dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
   verify-pypi:
-    name: Verify PyPI upload
-    needs: [build, pypi]
-    runs-on: windows-latest
-    timeout-minutes: 20
-    env:
-      VERSION: ${{ needs.build.outputs.version }}
-    defaults:
-      run:
-        shell: pwsh
+    needs: pypi
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: python-dist
-          path: dist
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.14"
-      - name: Compare hashes with PyPI
-        run: |
-          $remote = $null
-          for ($i = 1; $i -le 20 -and -not $remote; $i++) {
-            try { $remote = Invoke-RestMethod -Uri "https://pypi.org/pypi/nashgamix/$env:VERSION/json" }
-            catch { Write-Host "Attempt ${i}: release not visible yet"; Start-Sleep -Seconds 15 }
-          }
-          if (-not $remote) { throw 'Release not visible on PyPI' }
-          foreach ($f in Get-ChildItem -LiteralPath dist -File) {
-            $local = (Get-FileHash -Algorithm SHA256 -LiteralPath $f.FullName).Hash.ToLowerInvariant()
-            $match = $remote.urls | Where-Object { $_.filename -eq $f.Name }
-            if (-not $match -or $match.digests.sha256 -ne $local) { throw "Hash mismatch for $($f.Name)" }
-            Write-Host "OK $($f.Name) $local"
-          }
-      - name: Install from PyPI and smoke-test
-        run: |
-          python -m venv "$env:RUNNER_TEMP\public"
-          $py = "$env:RUNNER_TEMP\public\Scripts\python.exe"
-          $ok = $false
-          for ($i = 1; $i -le 5 -and -not $ok; $i++) {
-            & $py -m pip install --no-cache-dir --index-url https://pypi.org/simple/ "nashgamix==$env:VERSION"
-            if ($LASTEXITCODE -eq 0) { $ok = $true } else { Start-Sleep -Seconds 20 }
-          }
-          if (-not $ok) { throw 'Could not install from PyPI' }
-          $PSNativeCommandUseErrorActionPreference = $true
-          & $py -m pip check
-          & $py -m nashgamix --version
-          & $py -m nashgamix --example morra --solver matrix --verify --no-input
+      - *checkout
+      - *python
+      - *download-dist
+      - name: Verify published files and run the PyPI wheel
+        run: python tools/verify_index.py pypi.org
 
-  # ------------------------------------------------------------------ 5
   github-release:
-    name: Create draft GitHub release
-    needs: [build, windows-exe, verify-pypi]
-    if: github.ref_type == 'tag'
+    if: *tag-push
+    needs: [build, verify-pypi]
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    env:
-      VERSION: ${{ needs.build.outputs.version }}
-      TAG: ${{ github.ref_name }}
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: python-dist
+          name: release-assets
           path: release
-      - uses: actions/download-artifact@v4
-        with:
-          name: exe-dist
-          path: release
-      - name: Checksums and draft release
+      - *download-dist
+      - name: Check the release assets
+        working-directory: release
         run: |
-          set -euo pipefail
-          cd release
-          assets=(
-            "NashGamiX-${VERSION}-windows-x64.exe"
-            "nashgamix-${VERSION}-py3-none-any.whl"
-            "nashgamix-${VERSION}.tar.gz"
-            LICENSE.txt
-            THIRD-PARTY-NOTICES.txt
-          )
-          sha256sum -- "${assets[@]}" > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-          # The tag already exists (it triggered this run); --verify-tag refuses to create one.
-          gh release create "$TAG" "${assets[@]}" SHA256SUMS.txt \
-            --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --draft \
-            --title "NashGamiX ${VERSION}" \
-            --generate-notes
-          echo "Draft created. Review the notes (architecture, --gui, bundled CBC, signature status), then publish."
+          sha256sum --strict --check SHA256SUMS.txt
+          for file in ../dist/*; do
+            cmp "$file" "$(basename "$file")"
+          done
+      - name: Publish the verified tag and its assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
+          if [[ "$current" != "$COMMIT" ]]; then
+            echo "The tag has moved since the build." >&2
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" release/* \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+            --title "NashGamiX $GITHUB_REF_NAME" --prerelease="$PRERELEASE" \
+            --notes 'Run the Windows x64 executable with --gui for the local editor or without arguments for the terminal menu. Includes CBC. The executable is unsigned. See SHA256SUMS.txt for checksums.'
