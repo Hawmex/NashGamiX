@@ -210,14 +210,41 @@ jobs:
             'dry run placeholder' | Set-Content "$out\THIRD-PARTY-NOTICES.txt"
           }
       - name: Draft licence inventory
+        continue-on-error: true # helper for the notices file; must not block a release
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $wheel = Join-Path $env:GITHUB_WORKSPACE "dist\nashgamix-$env:VERSION-py3-none-any.whl"
           $out = Join-Path $env:GITHUB_WORKSPACE 'exe'
           python -m venv "$env:RUNNER_TEMP\lic"
           $py = "$env:RUNNER_TEMP\lic\Scripts\python.exe"
-          & $py -m pip install $wheel pip-licenses
-          & $py -m piplicenses --format=plain-vertical --with-license-file --no-license-path --with-urls --ignore-packages pip pip-licenses prettytable wcwidth --output-file "$out\licenses-draft.txt"
+          & $py -m pip install $wheel
+          $script = @'
+          import sys
+          from importlib.metadata import distributions
+
+          def clean(value, limit=200):
+              value = (value or '').strip()
+              return value if 0 < len(value) <= limit else ''
+
+          with open(sys.argv[1], 'w', encoding='utf-8') as out:
+              for d in sorted(distributions(), key=lambda x: x.metadata['Name'].lower()):
+                  md = d.metadata
+                  name = md['Name']
+                  if name.lower() == 'pip':
+                      continue
+                  lic = clean(md.get('License-Expression')) or clean(md.get('License'))
+                  if not lic:
+                      lic = '; '.join(c.split('::')[-1].strip() for c in md.get_all('Classifier', []) if c.startswith('License ::')) or 'UNKNOWN'
+                  url = clean(md.get('Home-page')) or '; '.join(md.get_all('Project-URL', []))
+                  out.write('=' * 72 + '\n')
+                  out.write(f'{name} {d.version}\nLicense: {lic}\nURL: {url}\n\n')
+                  for f in d.files or []:
+                      if f.parts and f.parts[0].endswith('.dist-info') and f.name.upper().startswith(('LICEN', 'COPYING', 'NOTICE')):
+                          out.write(f'--- {f.name} ---\n')
+                          out.write(f.locate().read_text(encoding='utf-8', errors='replace') + '\n')
+          '@
+          Set-Content -LiteralPath "$env:RUNNER_TEMP\inventory.py" -Value $script -Encoding utf8
+          & $py "$env:RUNNER_TEMP\inventory.py" "$out\licenses-draft.txt"
           $base = & $py -c "import sys; print(sys.base_prefix)"
           if (Test-Path "$base\LICENSE.txt") { Copy-Item "$base\LICENSE.txt" "$out\python-LICENSE.txt" }
           $cbc = & $py -c "from pathlib import Path; import cbcbox; print(Path(cbcbox.__file__).parent / 'cbc_dist')"
