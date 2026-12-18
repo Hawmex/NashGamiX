@@ -43,6 +43,10 @@ test = ["pytest>=8", "pypdf>=5", "ruff>=0.15"]
 [project.scripts]
 nashgamix = "nashgamix.cli:main"
 
+[project.urls]
+Homepage = "https://github.com/Hawmex/NashGamiX"
+Issues = "https://github.com/Hawmex/NashGamiX/issues"
+
 [tool.setuptools]
 packages = ["nashgamix", "nashgamix.data", "nashgamix.static"]
 package-dir = { nashgamix = "src/nashgamix", "nashgamix.data" = "examples" }
