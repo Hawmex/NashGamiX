@@ -1,4 +1,4 @@
-# .github/workflows/release.yml  (repository root, NOT inside package/)
+# .github/workflows/release.yml  (repository root)
 #
 # Automates the NashGamiX release runbook, except paper regeneration and the
 # --gui check (the server blocks and its port/URL output is not specified).
@@ -12,7 +12,7 @@
 #      owner, repository, workflow filename `release.yml`, environment name
 #      `testpypi` / `pypi` respectively. Use a "pending publisher" if the
 #      project does not exist yet on that index.
-#   4. Commit package/THIRD-PARTY-NOTICES.txt for each release (reviewed by a
+#   4. Commit THIRD-PARTY-NOTICES.txt for each release (reviewed by a
 #      person). The workflow fails if it is missing. The exe job also uploads
 #      pip-list.txt in the `exe-dist` artifact to help that review.
 #   5. Action versions below are major tags. Check for newer versions and pin
@@ -54,12 +54,11 @@ jobs:
     defaults:
       run:
         shell: pwsh
-        working-directory: package
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
       - name: Install and test
@@ -85,12 +84,11 @@ jobs:
     defaults:
       run:
         shell: pwsh
-        working-directory: package
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.14"
       - name: Read version and check the tag
@@ -102,7 +100,7 @@ jobs:
               throw "Tag $env:GITHUB_REF_NAME does not match project.version $version"
             }
             foreach ($f in 'LICENSE', 'THIRD-PARTY-NOTICES.txt') {
-              if (-not (Test-Path -LiteralPath $f)) { throw "Missing package/$f" }
+              if (-not (Test-Path -LiteralPath $f)) { throw "Missing $f" }
             }
           }
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
@@ -138,7 +136,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: python-dist
-          path: package/dist/*
+          path: dist/*
           if-no-files-found: error
 
   # ------------------------------------------------------------------ 3
@@ -156,12 +154,11 @@ jobs:
     defaults:
       run:
         shell: pwsh
-        working-directory: package
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.14"
       - uses: actions/download-artifact@v4
@@ -207,7 +204,7 @@ jobs:
           if (Test-Path .\THIRD-PARTY-NOTICES.txt) {
             Copy-Item -LiteralPath .\THIRD-PARTY-NOTICES.txt -Destination "$out\THIRD-PARTY-NOTICES.txt"
           } elseif ($env:GITHUB_REF_TYPE -eq 'tag') {
-            throw 'Missing package/THIRD-PARTY-NOTICES.txt'
+            throw 'Missing THIRD-PARTY-NOTICES.txt'
           } else {
             Write-Warning 'THIRD-PARTY-NOTICES.txt missing (dry run, continuing)'
             'dry run placeholder' | Set-Content "$out\THIRD-PARTY-NOTICES.txt"
@@ -297,7 +294,7 @@ jobs:
         with:
           name: python-dist
           path: dist
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.14"
       - name: Compare hashes with TestPyPI
@@ -366,7 +363,7 @@ jobs:
         with:
           name: python-dist
           path: dist
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.14"
       - name: Compare hashes with PyPI
