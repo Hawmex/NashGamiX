@@ -1,0 +1,9 @@
+Found 1 Nash equilibrium
+
+Equilibrium 1:
+  Support:
+    row player: (2)
+    column player: (2)
+  Strategies:
+    σ[1](2) = 1
+    σ[2](2) = 1

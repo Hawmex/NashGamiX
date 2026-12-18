@@ -1,0 +1,13 @@
+Found 1 Nash equilibrium
+
+Equilibrium 1:
+  Support:
+    row player: (A, B, C)
+    column player: (a, b, c)
+  Strategies:
+    σ[1](A) = 0.3333
+    σ[1](B) = 0.3333
+    σ[1](C) = 0.3333
+    σ[2](a) = 0.3333
+    σ[2](b) = 0.3333
+    σ[2](c) = 0.3333

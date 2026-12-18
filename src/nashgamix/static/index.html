@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NashGamiX · Game editor</title>
+    <link rel="icon" href="/icon.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand"><img src="/icon.svg" width="36" height="36" alt="" />NashGamiX</div>
+      <div class="local"><span></span>Local session</div>
+      <div class="spacer"></div>
+      <button id="examples"><i data-icon="books"></i>Examples<i data-icon="down"></i></button>
+      <button id="open"><i data-icon="folder"></i>Open game</button>
+      <input id="file" type="file" hidden accept=".game,.txt,text/plain" />
+      <button
+        id="help"
+        class="square"
+        title="Help and keyboard shortcuts"
+        aria-label="Help and keyboard shortcuts"
+      >
+        <i data-icon="help"></i>
+      </button>
+    </header>
+    <main>
+      <section class="editor-panel" aria-label="Game editor">
+        <div class="editor-header">
+          <i data-icon="file"></i><strong id="filename">morra.game</strong>
+          <span id="dirty" aria-label="Unsaved edits" title="Unsaved edits" hidden></span>
+          <div class="spacer"></div>
+          <button id="new" class="quiet" title="New game" disabled>
+            <i data-icon="plus"></i>New
+          </button>
+          <button id="save"><i data-icon="save"></i>Save game</button>
+        </div>
+        <div class="bar">
+          <div class="tabs" aria-label="Editor view">
+            <button id="source-tab" aria-pressed="true"><i data-icon="code"></i>Source</button>
+            <button id="table-tab" aria-pressed="false"><i data-icon="grid"></i>Payoffs</button>
+          </div>
+          <div class="spacer"></div>
+          <button id="undo" class="quiet square" title="Undo changes" aria-label="Undo changes">
+            <i data-icon="undo"></i>
+          </button>
+          <button id="redo" class="quiet square" title="Redo changes" aria-label="Redo changes">
+            <i data-icon="redo"></i>
+          </button>
+          <button id="copy-game" class="quiet square" title="Copy game" aria-label="Copy game">
+            <i data-icon="copy"></i>
+          </button>
+        </div>
+        <div class="code-area" id="code-area">
+          <pre id="numbers" aria-hidden="true"></pre>
+          <pre id="highlight" aria-hidden="true"></pre>
+          <textarea
+            id="code"
+            wrap="off"
+            spellcheck="false"
+            autocorrect="off"
+            autocapitalize="off"
+            autocomplete="off"
+            aria-label="Game source"
+            aria-describedby="validation"
+          ></textarea>
+        </div>
+        <div id="table" hidden></div>
+        <div class="editor-status">
+          <span id="cursor">Ln 1, Col 1</span>
+          <div class="spacer"></div>
+          <span>UTF-8</span>
+        </div>
+        <div id="validation" role="status">Reading game…</div>
+      </section>
+      <div class="right">
+        <section class="panel setup">
+          <h2><i data-icon="settings"></i>Solver setup</h2>
+          <div id="solvers" role="group" aria-label="Solver"></div>
+          <div class="fields">
+            <div class="field">
+              <label for="mode-trigger">Mode</label
+              ><select id="mode" aria-label="Mode"></select>
+            </div>
+            <div class="field" id="backend-wrap" hidden>
+              <label for="backend-trigger">Backend</label
+              ><select id="backend" aria-label="Backend"></select>
+            </div>
+          </div>
+          <p id="mode-note" class="hint"></p>
+          <div id="parameters"></div>
+          <button class="primary" id="solve" disabled>
+            <i data-icon="play"></i><span>Solve game</span><kbd>Ctrl ↵</kbd>
+          </button>
+        </section>
+        <section class="panel outcome" aria-label="Results">
+          <div class="result-header">
+            <h2><i data-icon="chart"></i>Results</h2>
+            <span id="time"></span>
+            <div class="spacer"></div>
+            <span id="verified"></span>
+          </div>
+          <div class="bar">
+            <div class="tabs" aria-label="Result view">
+              <button data-view="preview" aria-pressed="true">Preview</button>
+              <button data-view="plain" aria-pressed="false">Text</button>
+              <button data-view="checks" aria-pressed="false">Checks</button>
+            </div>
+            <div class="spacer"></div>
+            <button
+              id="copy-result"
+              class="square quiet"
+              title="Copy result"
+              aria-label="Copy result"
+              disabled
+            >
+              <i data-icon="copy"></i>
+            </button>
+          </div>
+          <div id="result" aria-live="polite"></div>
+          <div class="export">
+            <label for="format-trigger">Output</label>
+            <select id="format" aria-label="Output format">
+              <option value="txt">Text (.txt)</option>
+              <option value="pdf">PDF (.pdf)</option>
+            </select>
+            <div class="spacer"></div>
+            <button id="export" disabled><i data-icon="download"></i>Save result</button>
+          </div>
+        </section>
+      </div>
+    </main>
+    <div id="toast" role="status" hidden></div>
+    <dialog id="dialog" aria-labelledby="dialog-title">
+      <div class="result-header">
+        <h2 id="dialog-title"></h2>
+        <div class="spacer"></div>
+        <button class="quiet square" id="close" aria-label="Close dialog">
+          <i data-icon="close"></i>
+        </button>
+      </div>
+      <div id="dialog-body"></div>
+      <div class="dialog-actions" id="actions"></div>
+    </dialog>
+  </body>
+</html>

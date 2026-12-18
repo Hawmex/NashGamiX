@@ -1,0 +1,11 @@
+Found 1 Nash equilibrium
+
+Equilibrium 1:
+  Support:
+    row player: (12, 21)
+    column player: (12, 21)
+  Strategies:
+    σ[1](12) = 1 - σ[1](21)
+    σ[2](12) = 1 - σ[2](21)
+  Constraints:
+    (2/5 <= σ[1](21)) & (2/5 <= σ[2](21)) & (σ[1](21) <= 3/7) & (σ[2](21) <= 3/7)

@@ -1,0 +1,11 @@
+Found 1 Nash equilibrium
+
+Equilibrium 1:
+  Support:
+    row player: (12, 21)
+    column player: (12, 21)
+  Strategies:
+    σ[1](12) = 0.5714
+    σ[1](21) = 0.4286
+    σ[2](12) = 0.6000
+    σ[2](21) = 0.4000

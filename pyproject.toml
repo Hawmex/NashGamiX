@@ -1,0 +1,64 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nashgamix"
+version = "0.1.1"
+description = "Exact and numerical Nash equilibria of finite static games"
+readme = "README.md"
+requires-python = ">=3.12"
+authors = [{ name = "Hamed Araab", email = "hamed.araab.02@gmail.com" }]
+license = "CC-BY-NC-4.0"
+license-files = ["LICENSE"]
+keywords = [
+    "Nash equilibrium",
+    "mixed strategies",
+    "matrix games",
+    "bimatrix games",
+    "tensor games",
+    "linear programming",
+    "mixed-integer linear programming",
+    "symbolic computation",
+]
+classifiers = [
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Scientific/Engineering :: Mathematics",
+]
+dependencies = [
+    "sympy>=1.14,<2",
+    "numpy>=1.26,<3",
+    "pulp[cbc]>=4.3.1,<5",
+    "typst>=0.15.2,<1",
+    "questionary>=2.1.1,<3",
+    "z3-solver>=4.16,<6",
+    "rich>=14,<16",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "pypdf>=5", "ruff>=0.15"]
+
+[project.scripts]
+nashgamix = "nashgamix.cli:main"
+
+[tool.setuptools]
+packages = ["nashgamix", "nashgamix.data", "nashgamix.static"]
+package-dir = { nashgamix = "src/nashgamix", "nashgamix.data" = "examples" }
+
+[tool.setuptools.package-data]
+"nashgamix.data" = ["*.game"]
+"nashgamix.static" = ["*.html", "*.js", "*.css", "*.svg"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+allowed-confusables = ["σ", "α", "’", "×", "›", "❯"]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
