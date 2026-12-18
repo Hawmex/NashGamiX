@@ -207,7 +207,7 @@ on PyPI and build the standalone Windows executable for GitHub Releases.
 
 ## Author and license
 
-Hamed Araab · [hamed.araab.02@gmail.com](mailto:hamed.araab.02@gmail.com)
+Hamed Araab
 
 The NashGamiX package is licensed under
 [Creative Commons Attribution-NonCommercial 4.0 International](https://creativecommons.org/licenses/by-nc/4.0/).
